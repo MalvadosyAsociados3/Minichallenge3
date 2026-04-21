@@ -35,8 +35,8 @@ class Controller(Node):
         self.theta = 0.0
 
         # Goals
-        self.goalLinTol = 0.08
-        self.goalAngtol = 0.05
+        self.goalLinTol = 0.10
+        self.goalAngtol = 0.05  # ya no se usa para arrival, solo historico
         self.goalReached = False
         self.xGoal = None
         self.yGoal = None
@@ -44,7 +44,7 @@ class Controller(Node):
         # ---Timers---
         timerPeriod = 0.05 #s
         self.timer = self.create_timer(timerPeriod, self.timerCB)
-        self.stabilizeTime = 0.5 #s
+        self.stabilizeTime = 0.3 #s
         self.inTolSince = None
 
         # ---Exit---
@@ -52,31 +52,33 @@ class Controller(Node):
 
     def generateFuzz(self):
         # ---Universes---
-        # Inputs
-        dist = ctrl.Antecedent(np.linspace(0, 5, 200), 'distance')
+        # Inputs: distancia hasta ~2 m (puzzlebot nunca esta mas lejos en mini challenge)
+        dist = ctrl.Antecedent(np.linspace(0, 2, 200), 'distance')
         angle = ctrl.Antecedent(np.linspace(-np.pi, np.pi, 200), 'angle')
-        #Outputs
-        v = ctrl.Consequent(np.linspace(0, 1, 200), 'v')
+        # Outputs: v maxima 0.25 m/s (realista para puzzlebot y con tol=0.1m evita overshoot)
+        v = ctrl.Consequent(np.linspace(0, 0.25, 200), 'v')
         w = ctrl.Consequent(np.linspace(-1, 1, 200), 'w')
 
         # ---Membership functions---
         # Distance
-        dist['goal']  = fuzz.gaussmf(dist.universe, 0.0, 0.3)
-        dist['near']  = fuzz.gaussmf(dist.universe, 1.2, 1.0)
-        dist['medium']= fuzz.gaussmf(dist.universe, 3.2, 1.2)
-        dist['far']   = fuzz.gaussmf(dist.universe, 5.0, 1.0)
-        # Angle
-        angle['very_right'] = fuzz.gaussmf(angle.universe, -np.pi, 0.916)
-        angle['right']      = fuzz.gaussmf(angle.universe, -1.047, 1.047)
-        angle['aligned']    = fuzz.gaussmf(angle.universe, 0.0, 0.392)
-        angle['left']       = fuzz.gaussmf(angle.universe, 1.047, 1.047)
-        angle['very_left']  = fuzz.gaussmf(angle.universe, np.pi, 0.916)
-        # Linear velocity
-        v['stop']   = fuzz.gaussmf(v.universe, 0.0, 0.12)
-        v['slow']   = fuzz.gaussmf(v.universe, 0.25, 0.13)
-        v['medium'] = fuzz.gaussmf(v.universe, 0.525, 0.16)
-        v['fast']   = fuzz.gaussmf(v.universe, 0.8, 0.13)
-        #Angular velocity
+        dist['goal']   = fuzz.gaussmf(dist.universe, 0.0, 0.12)
+        dist['near']   = fuzz.gaussmf(dist.universe, 0.45, 0.30)
+        dist['medium'] = fuzz.gaussmf(dist.universe, 1.10, 0.40)
+        dist['far']    = fuzz.gaussmf(dist.universe, 2.0,  0.40)
+        # Angle (left/right sigmas estrechos: si no, "left"/"right" se activan
+        # al 60-70% incluso con aligned=0.9, y el defuzz mete un w residual que
+        # curva los segmentos rectos)
+        angle['very_right'] = fuzz.gaussmf(angle.universe, -np.pi, 0.5)
+        angle['right']      = fuzz.gaussmf(angle.universe, -1.047, 0.5)
+        angle['aligned']    = fuzz.gaussmf(angle.universe, 0.0, 0.25)
+        angle['left']       = fuzz.gaussmf(angle.universe, 1.047, 0.5)
+        angle['very_left']  = fuzz.gaussmf(angle.universe, np.pi, 0.5)
+        # Linear velocity (universo 0-0.25 m/s)
+        v['stop']   = fuzz.gaussmf(v.universe, 0.0,  0.03)
+        v['slow']   = fuzz.gaussmf(v.universe, 0.07, 0.03)
+        v['medium'] = fuzz.gaussmf(v.universe, 0.15, 0.035)
+        v['fast']   = fuzz.gaussmf(v.universe, 0.22, 0.03)
+        # Angular velocity
         w['hard_right'] = fuzz.gaussmf(w.universe, -0.872, 0.1305)
         w['right']      = fuzz.gaussmf(w.universe, -0.436, 0.174)
         w['zero']       = fuzz.gaussmf(w.universe, 0.0, 0.087)
@@ -94,17 +96,18 @@ class Controller(Node):
             ctrl.Rule(dist['medium'] & angle['aligned'], (v['medium'], w['zero'])),
             ctrl.Rule(dist['far']    & angle['aligned'], (v['fast'],   w['zero']))
         ]
-        # Right corrections
+        # Right corrections: angulo desalineado -> giro en sitio (v=stop)
+        # para que las esquinas salgan como esquinas y no como arcos.
         rules += [
-            ctrl.Rule(dist['near']   & angle['right'], (v['stop'],  w['right'])),
-            ctrl.Rule(dist['medium'] & angle['right'], (v['slow'],  w['right'])),
-            ctrl.Rule(dist['far']    & angle['right'], (v['medium'],w['right']))
+            ctrl.Rule(dist['near']   & angle['right'], (v['stop'], w['right'])),
+            ctrl.Rule(dist['medium'] & angle['right'], (v['stop'], w['right'])),
+            ctrl.Rule(dist['far']    & angle['right'], (v['slow'], w['right']))
         ]
-        # Left corrections
+        # Left corrections: idem para lados opuestos
         rules += [
-            ctrl.Rule(dist['near']   & angle['left'], (v['stop'],  w['left'])),
-            ctrl.Rule(dist['medium'] & angle['left'], (v['slow'],  w['left'])),
-            ctrl.Rule(dist['far']    & angle['left'], (v['medium'],w['left']))
+            ctrl.Rule(dist['near']   & angle['left'], (v['stop'], w['left'])),
+            ctrl.Rule(dist['medium'] & angle['left'], (v['stop'], w['left'])),
+            ctrl.Rule(dist['far']    & angle['left'], (v['slow'], w['left']))
         ]
         # Extreme angles
         rules += [
@@ -156,7 +159,12 @@ class Controller(Node):
 
         # Clip output to a max of 1 in any velocity
         v = float(np.clip(v, 0.0, 1.0))
-        w = float(np.clip(w, -1.0, 1.0))        
+        w = float(np.clip(w, -1.0, 1.0))
+
+        # Deadband: suprime w residual del defuzz en tramos rectos.
+        # Cualquier giro intencional excede este umbral facilmente.
+        if abs(w) < 0.08:
+            w = 0.0
 
         return v, w
     
@@ -211,7 +219,10 @@ class Controller(Node):
         linErr, angErr = self.computeError()
 
         # Verify if in tolerance
-        inTol = (linErr < self.goalLinTol) and (abs(angErr) < self.goalAngtol)
+        # Solo usamos la distancia lineal: cerca del goal el angulo se vuelve
+        # hipersensible (5 cm desviado -> 30-90 deg) y nunca cumpliria la
+        # tolerancia angular, haciendo que el robot orbite sin confirmar goal.
+        inTol = (linErr < self.goalLinTol)
         now = self.get_clock().now().nanoseconds * 1e-9
         if inTol:
             if self.inTolSince is None:
