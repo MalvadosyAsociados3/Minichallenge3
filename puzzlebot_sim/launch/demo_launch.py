@@ -67,6 +67,14 @@ def generate_launch_description():
         output='screen',
     )
 
+    point_generator = Node(
+        package='puzzlebot_sim',
+        executable='point_generator',
+        name='point_generator',
+        parameters=[params],
+        output='screen',
+    )
+
     control = Node(
         package='puzzlebot_sim',
         executable='control',
@@ -118,6 +126,7 @@ def generate_launch_description():
         robot_state_pub,
         simulator,
         localisation,
+        point_generator,
         control,
         rviz,
         rqt_plot,

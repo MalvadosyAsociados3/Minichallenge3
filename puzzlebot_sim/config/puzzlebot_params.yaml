@@ -18,18 +18,21 @@ localisation:
     odom_frame: odom
     base_frame: base_footprint
 
-control:
+point_generator:
   ros__parameters:
-    # --- Trayectoria: CUADRADO de 1m ---
+    # Trayectoria CUADRADO 1m
     waypoints_x: [1.0, 1.0, 0.0, 0.0]
     waypoints_y: [0.0, 1.0, 1.0, 0.0]
     loop_trajectory: true
-    # Ganancias y limites
+    startup_delay: 1.5
+    frame_id: odom
+
+control:
+  ros__parameters:
     max_linear_vel: 0.2
     max_angular_vel: 1.0
     k_linear: 0.9
     k_angular: 5.0
-    # Tolerancias y pausa entre estados
     yaw_tolerance: 0.05
     position_tolerance: 0.08
     stabilize_time: 0.5

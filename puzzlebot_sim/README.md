@@ -4,7 +4,9 @@ Paquete ROS 2 (Humble) que implementa las tres partes del reto:
 
 - **Parte 1 (Simulation)** — modelo cinemático de un robot móvil diferencial: recibe `/cmd_vel`, calcula las velocidades angulares de las ruedas (`wr`, `wl`) e integra la pose `(x, y, θ)`.
 - **Parte 2 (Localisation)** — reconstruye la pose del robot a partir de `wr` y `wl` y la publica como `nav_msgs/Odometry`, junto con el TF `odom → base_footprint`.
-- **Parte 3 (Control)** — recibe setpoints como parámetros y genera comandos en `/cmd_vel` para seguir una trayectoria (cuadrado, triángulo, pentágono, etc.). Máquina de estados `TURN → STABILIZE → MOVE → NEXT`.
+- **Parte 3 (Control)** — dividida en dos nodos:
+  - **`point_generator`** — expone los setpoints como parámetros y alimenta los waypoints uno por uno via handshake.
+  - **`control`** — go-to-goal puro que atiende un solo goal a la vez. Máquina de estados `TURN → STABILIZE → MOVE → DONE_LEG`.
 
 > Este README explica cómo correr **cada parte por separado** (útil para validar cada punto de la rúbrica). Para una demo completa con un solo `ros2 launch`, ver [DEMO.md](DEMO.md).
 
@@ -23,9 +25,14 @@ Paquete ROS 2 (Humble) que implementa las tres partes del reto:
                           |  (Parte 2)   |  ----> TF odom -> base_footprint
                           +--------------+        TF map  -> odom (estatico)
 
-/odom              ---->  |   control    |  ----> /cmd_vel (Twist)
-                          |  (Parte 3)   |  ----> /current_goal (PoseStamped)
-                          +--------------+        /planned_path (nav_msgs/Path)
+                          +----------------+
+                          | point_generator|  ----> /current_goal (PoseStamped, latched)
+                          |   (Parte 3a)   |  ----> /planned_path (Path, latched)
+                          +----------------+  <---- /goal_reached (Empty, desde control)
+
+/odom, /current_goal -->  |   control    |  ----> /cmd_vel (Twist)
+                          |  (Parte 3b) |  ----> /goal_reached (Empty)
+                          +--------------+
 ```
 
 Parámetros físicos del puzzlebot:
@@ -220,7 +227,7 @@ Cierra lo anterior y lanza el pipeline completo:
 ros2 launch puzzlebot_sim control_launch.py
 ```
 
-Se abren los tres nodos + `robot_state_publisher` + RViz. El control arranca con el **cuadrado de 1 m** por defecto.
+Se abren los **cuatro** nodos (`simulator`, `localisation`, `point_generator`, `control`) + `robot_state_publisher` + RViz. El generador arranca con el **cuadrado de 1 m** por defecto.
 
 ### Visualización en RViz
 
@@ -245,16 +252,16 @@ ros2 launch puzzlebot_sim control_launch.py \
 
 ### Cambiar trayectoria en caliente (sin relanzar)
 
-El nodo `control` tiene un callback que acepta updates de `waypoints_x` y `waypoints_y` en tiempo real. Ejemplo pentágono:
+El nodo **`point_generator`** (no el `control`) es el dueño de los waypoints. Tiene un callback que acepta updates de `waypoints_x` y `waypoints_y` en tiempo real. Ejemplo pentágono:
 
 ```bash
-ros2 param set /control waypoints_x "[0.8, 0.247, -0.647, -0.647, 0.247]"
-ros2 param set /control waypoints_y "[0.0, 0.761, 0.470, -0.470, -0.761]"
+ros2 param set /point_generator waypoints_x "[0.8, 0.247, -0.647, -0.647, 0.247]"
+ros2 param set /point_generator waypoints_y "[0.0, 0.761, 0.470, -0.470, -0.761]"
 ```
 
-Al ejecutar esto con el control ya corriendo, verás en el log:
+Al ejecutar esto con el generador ya corriendo, verás en el log:
 ```
-[control]: Trayectoria actualizada (5 waypoints, loop=True).
+[point_generator]: Trayectoria actualizada (5 waypoints, loop=True).
 ```
 
 Y en RViz la línea verde cambia a pentágono.
@@ -265,14 +272,14 @@ Y en RViz la línea verde cambia a pentágono.
 
 Hexágono:
 ```bash
-ros2 param set /control waypoints_x "[0.7, 0.35, -0.35, -0.7, -0.35, 0.35]"
-ros2 param set /control waypoints_y "[0.0, 0.606, 0.606, 0.0, -0.606, -0.606]"
+ros2 param set /point_generator waypoints_x "[0.7, 0.35, -0.35, -0.7, -0.35, 0.35]"
+ros2 param set /point_generator waypoints_y "[0.0, 0.606, 0.606, 0.0, -0.606, -0.606]"
 ```
 
 Zigzag:
 ```bash
-ros2 param set /control waypoints_x "[0.5, 0.5, 1.0, 1.0, 1.5, 1.5]"
-ros2 param set /control waypoints_y "[0.0, 0.5, 0.5, 0.0, 0.0, 0.5]"
+ros2 param set /point_generator waypoints_x "[0.5, 0.5, 1.0, 1.0, 1.5, 1.5]"
+ros2 param set /point_generator waypoints_y "[0.0, 0.5, 0.5, 0.0, 0.0, 0.5]"
 ```
 
 ### rqt_plot del seguimiento
@@ -289,9 +296,9 @@ ros2 run rqt_plot rqt_plot \
 
 | Requisito | Evidencia |
 |---|---|
-| Nodo control implementado | `ros2 node list` → `/control` |
-| Setpoints como parámetros | `ros2 param list /control` |
-| Setpoints generan `cmd_vel` | `ros2 topic echo /cmd_vel` |
+| Nodo control implementado | `ros2 node list` → `/control` y `/point_generator` |
+| Setpoints como parámetros | `ros2 param list /point_generator` |
+| Setpoints generan `cmd_vel` | `ros2 topic echo /cmd_vel` y `ros2 topic echo /current_goal` |
 | Trayectoria (triángulo, cuadrado, etc.) | YAMLs `triangle_params.yaml`, `pentagon_params.yaml` |
 | Seguimiento en RViz | `/planned_path` + flecha `/odom` + `/current_goal` |
 
@@ -317,6 +324,7 @@ puzzlebot_sim/
 └── puzzlebot_sim/
     ├── simulator.py
     ├── localisation.py
+    ├── point_generator.py
     └── control.py
 ```
 

@@ -30,6 +30,7 @@ setup(
             'simulator = puzzlebot_sim.simulator:main',
             'localisation = puzzlebot_sim.localisation:main',
             'control = puzzlebot_sim.control:main',
+            'point_generator = puzzlebot_sim.point_generator:main',
             'joint_state_publisher = puzzlebot_sim.joint_state_publisher:main',
         ],
     },

@@ -55,6 +55,14 @@ def generate_launch_description():
 
         Node(
             package='puzzlebot_sim',
+            executable='point_generator',
+            name='point_generator',
+            parameters=[params],
+            output='screen',
+        ),
+
+        Node(
+            package='puzzlebot_sim',
             executable='control',
             name='control',
             parameters=[params],
