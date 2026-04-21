@@ -54,8 +54,8 @@ ros2 launch puzzlebot_sim demo_launch.py plots:=false
 |---|---|---|
 | **RViz2** | Puzzlebot con su STL siguiendo `base_footprint`, línea verde (`/planned_path`), flecha azul (`/current_goal`), flecha roja (`/odom`) | Visualización geométrica de las 3 partes |
 | **rqt_plot** | `/odom/.../position/x`, `/odom/.../position/y`, `/wr/data`, `/wl/data` | Gráficas de pose y velocidad de ruedas en tiempo real |
-| **rqt_graph** | Grafo con `control → /cmd_vel → simulator → /wr /wl → localisation → /odom → control` | Demuestra la arquitectura del pipeline |
-| Terminal del launch | Logs: `"WPx orientado"`, `"WPx alcanzado"`, `"Trayectoria actualizada"` | Evidencia del estado del controlador |
+| **rqt_graph** | Grafo con `/point_generator → /current_goal → /control_node → /cmd_vel → /puzzlebot_sim → /wr /wl → /localisation → /odom → /control_node → /goal_reached → /point_generator` | Demuestra la arquitectura del pipeline |
+| Terminal del launch | Logs del `/point_generator`: `"Publicando WPx"`, `"WPx confirmado"`, `"Trayectoria actualizada"` | Evidencia del handshake |
 
 Si `rqt_plot` aparece vacío, pulsa el botón **Refresh topics** (o reañade los tópicos a mano desde el `+`). El launch ya espera 3 s antes de abrirlo para que los publicadores estén arriba, pero a veces se adelanta.
 
@@ -122,9 +122,9 @@ Un solo launch demuestra TODO:
 - [x] Ruedas girando por cinemática — `wheel_r_link` y `wheel_l_link` rotan según `/joint_states`
 
 ### Parte 3 (Control)
-- [x] Nodo control implementado — `/control` + `/point_generator` en el grafo
+- [x] Nodo control implementado — `/control_node` + `/point_generator` en el grafo
 - [x] Setpoints como parámetros — `waypoints_x`, `waypoints_y` en `/point_generator`
-- [x] Setpoints generan `cmd_vel` — handshake `/point_generator → /current_goal → /control → /cmd_vel` y `/goal_reached` de vuelta
+- [x] Setpoints generan `cmd_vel` — handshake `/point_generator → /current_goal → /control_node → /cmd_vel` y `/goal_reached` de vuelta
 - [x] Trayectoria (triángulo, cuadrado, pentágono, etc.) — por YAML o por `param set`
 - [x] Seguimiento en RViz — línea verde `/planned_path` + flecha azul `/current_goal` + flecha roja `/odom`
 
@@ -151,13 +151,13 @@ ros2 node list   # debe estar vacío
 Hay procesos de launches anteriores todavía vivos. Mata todo con el bloque de arriba y vuelve a lanzar.
 
 **`ros2 param set` dice `Set parameter successful` pero el robot sigue con el cuadrado.**
-- Asegúrate de usar `/point_generator` (no `/control`) como nodo objetivo.
+- Asegúrate de usar `/point_generator` (no `/control_node`) como nodo objetivo.
 - Falta el segundo `set`. El callback solo reconstruye la trayectoria cuando los tamaños de `wx` y `wy` coinciden. Después de `set waypoints_x`, lanza `set waypoints_y` con el mismo número de elementos.
 
 **El robot gira eternamente al inicio sin avanzar.**
 `yaw_tolerance` quizá es demasiado estricto para la integración numérica. Sube un poco:
 ```bash
-ros2 param set /control yaw_tolerance 0.08
+ros2 param set /control_node yaw_tolerance 0.08
 ```
 
 **El robot no se mueve y `/current_goal` no aparece.**
